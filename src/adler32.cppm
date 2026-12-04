@@ -12,17 +12,16 @@ class Adler32 {
 public:
   static constexpr auto make() noexcept -> Adler32 { return {}; }
   void update(slice<u8> input) noexcept {
-    auto *bytes = input.as_raw_ptr();
-    auto size = input.len().to_primitive();
-    while (size != 0) {
-      auto count = size < 5552 ? size : 5552;
-      size -= count;
-      while (count-- != 0) {
-        first_ += static_cast<unsigned char>(*bytes++);
+    constexpr usize block_size(5552);
+    while (!input.is_empty()) {
+      const auto size = rstd::min(block_size, input.len());
+      for (const auto byte : input.subslice(usize(), size)) {
+        first_ += byte.to_primitive();
         second_ += first_;
       }
       first_ %= 65521u;
       second_ %= 65521u;
+      input = input.subslice(size, input.len() - size);
     }
   }
   constexpr auto value() const noexcept -> u32 {

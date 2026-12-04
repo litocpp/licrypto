@@ -42,13 +42,15 @@ auto sha1(slice<u8> input) -> CryptoResult<array<u8, 20>> {
 }
 
 auto sha1_hex(array<u8, 20> digest) -> String {
-  static constexpr char digits[] = "0123456789abcdef";
+  static constexpr array<char, 16> digits{'0', '1', '2', '3', '4', '5',
+                                          '6', '7', '8', '9', 'a', 'b',
+                                          'c', 'd', 'e', 'f'};
   auto result = String::make();
   result.reserve(usize(40));
   for (const auto value : digest) {
     const auto byte = value.get().to_primitive();
-    result.push_ascii(digits[byte >> 4u]);
-    result.push_ascii(digits[byte & 0x0fu]);
+    result.push_ascii(digits[usize(byte >> 4u)]);
+    result.push_ascii(digits[usize(byte & 0x0fu)]);
   }
   return result;
 }

@@ -41,13 +41,14 @@ auto md5(slice<u8> input) -> CryptoResult<array<u8, 16>> {
 }
 
 auto md5_hex(array<u8, 16> digest) -> String {
-  constexpr char digits[] = "0123456789abcdef";
+  constexpr array<char, 16> digits{'0', '1', '2', '3', '4', '5', '6', '7',
+                                   '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
   auto result = String::make();
   result.reserve(usize(32));
   for (auto value : digest) {
     auto byte = value.get().to_primitive();
-    result.push(digits[byte >> 4]);
-    result.push(digits[byte & 15]);
+    result.push(digits[usize(byte >> 4)]);
+    result.push(digits[usize(byte & 15)]);
   }
   return result;
 }

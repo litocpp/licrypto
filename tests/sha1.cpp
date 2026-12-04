@@ -49,13 +49,11 @@ TEST(Sha1, IncrementalCoversPaddingBoundaries) {
     EXPECT_EQ(licrypto::sha1_hex(input.as_slice()).unwrap(), vector.digest);
     for (usize split{}; split <= vector.length; ++split) {
       auto state = licrypto::Sha1::make().unwrap();
-      ASSERT_TRUE(state.update(slice<u8>::from_raw_parts(input.as_ptr(), split))
+      ASSERT_TRUE(state.update(input.as_slice().subslice(rstd::usize(), split))
                       .is_ok());
       ASSERT_TRUE(state.update(""_str.as_bytes()).is_ok());
       ASSERT_TRUE(
-          state
-              .update(slice<u8>::from_raw_parts(
-                  input.as_ptr() + split.to_primitive(), vector.length - split))
+          state.update(input.as_slice().subslice(split, vector.length - split))
               .is_ok());
       EXPECT_EQ(licrypto::sha1_hex(rstd::move(state).finalize().unwrap()),
                 vector.digest);

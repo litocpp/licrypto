@@ -11,6 +11,12 @@ import :backend.digest;
 using namespace rstd::prelude;
 using ::alloc::string::String;
 
+namespace {
+constexpr auto sha256_hex_digit(unsigned value) noexcept -> char {
+  return static_cast<char>(value < 10u ? '0' + value : 'a' + value - 10u);
+}
+} // namespace
+
 export namespace licrypto {
 
 class Sha256DigestParseError {
@@ -59,13 +65,12 @@ public:
   auto as_bytes() const noexcept -> slice<u8> { return bytes_.as_slice(); }
 
   auto to_hex() const -> String {
-    static constexpr char digits[] = "0123456789abcdef";
     auto result = String::make();
     result.reserve(usize(64));
     for (const auto value : bytes_) {
       const auto byte = value.to_primitive();
-      result.push_ascii(digits[byte >> 4u]);
-      result.push_ascii(digits[byte & 0x0fu]);
+      result.push_ascii(sha256_hex_digit(byte >> 4u));
+      result.push_ascii(sha256_hex_digit(byte & 0x0fu));
     }
     return result;
   }
@@ -119,13 +124,12 @@ auto sha256(slice<u8> input) -> CryptoResult<array<u8, 32>> {
 }
 
 auto sha256_hex(array<u8, 32> digest) -> String {
-  static constexpr char digits[] = "0123456789abcdef";
   auto result = String::make();
   result.reserve(usize(64));
   for (const auto value : digest) {
     const auto byte = value.get().to_primitive();
-    result.push_ascii(digits[byte >> 4u]);
-    result.push_ascii(digits[byte & 0x0fu]);
+    result.push_ascii(sha256_hex_digit(byte >> 4u));
+    result.push_ascii(sha256_hex_digit(byte & 0x0fu));
   }
   return result;
 }
@@ -171,11 +175,11 @@ template <>
 struct Impl<fmt::Display, licrypto::Sha256Digest>
     : ImplBase<licrypto::Sha256Digest> {
   auto fmt(fmt::Formatter &formatter) const -> bool {
-    static constexpr char digits[] = "0123456789abcdef";
     for (const auto value : this->self().as_bytes()) {
       const auto byte = value.to_primitive();
-      if (!formatter.write_raw(&digits[byte >> 4u], 1) ||
-          !formatter.write_raw(&digits[byte & 0x0fu], 1))
+      const char digits[]{sha256_hex_digit(byte >> 4u),
+                          sha256_hex_digit(byte & 0x0fu)};
+      if (!formatter.write_raw(digits, 2))
         return false;
     }
     return true;

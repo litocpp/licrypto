@@ -68,8 +68,8 @@ TEST(CryptoState, Sha256MoveAssignmentTransfersTheComputation) {
   target = rstd::move(source);
   EXPECT_TRUE(source.update("wrong"_str.as_bytes()).is_err());
   EXPECT_TRUE(rstd::move(source).finalize_digest().is_err());
-  auto *same = &target;
-  target = rstd::move(*same);
+  auto &same = target;
+  target = rstd::move(same);
   ASSERT_TRUE(target.update("bc"_str.as_bytes()).is_ok());
   EXPECT_EQ(rstd::move(target).finalize_digest().unwrap(),
             licrypto::sha256_digest("abc"_str).unwrap());

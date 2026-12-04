@@ -3,13 +3,14 @@ import rstd;
 using namespace rstd::prelude;
 namespace licrypto::backend {
 class BuiltinMd5 {
-  rstd::uint32_t state_[4]{0x67452301u, 0xefcdab89u, 0x98badcfeu, 0x10325476u};
-  rstd::uint8_t block_[64]{};
+  array<rstd::uint32_t, 4> state_{0x67452301u, 0xefcdab89u, 0x98badcfeu,
+                                  0x10325476u};
+  array<rstd::uint8_t, 64> block_{};
   rstd::uint64_t length_{};
   unsigned used_{};
 
   void transform() noexcept {
-    static constexpr rstd::uint32_t constants[64]{
+    static constexpr array<rstd::uint32_t, 64> constants{
         0xd76aa478u, 0xe8c7b756u, 0x242070dbu, 0xc1bdceeeu, 0xf57c0fafu,
         0x4787c62au, 0xa8304613u, 0xfd469501u, 0x698098d8u, 0x8b44f7afu,
         0xffff5bb1u, 0x895cd7beu, 0x6b901122u, 0xfd987193u, 0xa679438eu,
@@ -23,13 +24,17 @@ class BuiltinMd5 {
         0xab9423a7u, 0xfc93a039u, 0x655b59c3u, 0x8f0ccc92u, 0xffeff47du,
         0x85845dd1u, 0x6fa87e4fu, 0xfe2ce6e0u, 0xa3014314u, 0x4e0811a1u,
         0xf7537e82u, 0xbd3af235u, 0x2ad7d2bbu, 0xeb86d391u};
-    static constexpr unsigned shifts[4][4]{
-        {7, 12, 17, 22}, {5, 9, 14, 20}, {4, 11, 16, 23}, {6, 10, 15, 21}};
-    rstd::uint32_t words[16]{};
+    static constexpr array<array<unsigned, 4>, 4> shifts{
+        array<unsigned, 4>{7u, 12u, 17u, 22u},
+        array<unsigned, 4>{5u, 9u, 14u, 20u},
+        array<unsigned, 4>{4u, 11u, 16u, 23u},
+        array<unsigned, 4>{6u, 10u, 15u, 21u}};
+    array<rstd::uint32_t, 16> words{};
     for (unsigned i{}; i < 16; ++i)
       for (unsigned j{}; j < 4; ++j)
-        words[i] |= rstd::uint32_t(block_[i * 4 + j]) << (j * 8);
-    auto a = state_[0], b = state_[1], c = state_[2], d = state_[3];
+        words[usize(i)] |= rstd::uint32_t(block_[usize(i * 4 + j)]) << (j * 8);
+    auto a = state_[usize(0)], b = state_[usize(1)], c = state_[usize(2)],
+         d = state_[usize(3)];
     for (unsigned i{}; i < 64; ++i) {
       rstd::uint32_t function;
       unsigned index;
@@ -46,17 +51,17 @@ class BuiltinMd5 {
         function = c ^ (b | ~d);
         index = (7 * i) % 16;
       }
-      auto value = a + function + constants[i] + words[index];
-      auto shift = shifts[i / 16][i % 4];
+      auto value = a + function + constants[usize(i)] + words[usize(index)];
+      auto shift = shifts[usize(i / 16)][usize(i % 4)];
       a = d;
       d = c;
       c = b;
       b += (value << shift) | (value >> (32 - shift));
     }
-    state_[0] += a;
-    state_[1] += b;
-    state_[2] += c;
-    state_[3] += d;
+    state_[usize(0)] += a;
+    state_[usize(1)] += b;
+    state_[usize(2)] += c;
+    state_[usize(3)] += d;
   }
 
 public:
@@ -64,7 +69,7 @@ public:
   void update(slice<u8> bytes) noexcept {
     length_ += bytes.len().to_primitive();
     for (auto value : bytes) {
-      block_[used_++] = value.to_primitive();
+      block_[usize(used_++)] = value.to_primitive();
       if (used_ == 64) {
         transform();
         used_ = 0;
@@ -73,22 +78,22 @@ public:
   }
   auto finalize() && noexcept -> array<u8, 16> {
     auto bits = length_ * 8;
-    block_[used_++] = 0x80;
+    block_[usize(used_++)] = 0x80;
     if (used_ > 56) {
       while (used_ < 64)
-        block_[used_++] = 0;
+        block_[usize(used_++)] = 0;
       transform();
       used_ = 0;
     }
     while (used_ < 56)
-      block_[used_++] = 0;
+      block_[usize(used_++)] = 0;
     for (unsigned i{}; i < 8; ++i)
-      block_[56 + i] = static_cast<rstd::uint8_t>(bits >> (i * 8));
+      block_[usize(56 + i)] = static_cast<rstd::uint8_t>(bits >> (i * 8));
     transform();
     array<u8, 16> digest{};
     for (unsigned i{}; i < 4; ++i)
       for (unsigned j{}; j < 4; ++j)
-        digest[usize(i * 4 + j)] = u8((state_[i] >> (j * 8)) & 255);
+        digest[usize(i * 4 + j)] = u8((state_[usize(i)] >> (j * 8)) & 255);
     return digest;
   }
 };

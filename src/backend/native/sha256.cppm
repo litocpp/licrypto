@@ -7,7 +7,7 @@ constexpr auto rotate_right(uint32_t value, uint32_t count) noexcept
   return (value >> count) | (value << (32u - count));
 }
 
-constexpr uint32_t SHA256_CONSTANTS[] = {
+constexpr array<uint32_t, 64> SHA256_CONSTANTS = {
     0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu,
     0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u, 0xd807aa98u, 0x12835b01u,
     0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u,
@@ -24,47 +24,49 @@ constexpr uint32_t SHA256_CONSTANTS[] = {
 };
 
 class BuiltinSha256 {
-  uint32_t state_[8] = {
+  array<uint32_t, 8> state_ = {
       0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
       0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u,
   };
-  uint8_t block_[64]{};
+  array<uint8_t, 64> block_{};
   uint64_t length_{};
   uint32_t block_length_{};
 
   void transform() noexcept {
-    uint32_t words[64]{};
+    array<uint32_t, 64> words{};
     for (uint32_t index{}; index < 16u; ++index) {
       const auto position = index * 4u;
-      words[index] = (static_cast<uint32_t>(block_[position]) << 24u) |
-                     (static_cast<uint32_t>(block_[position + 1u]) << 16u) |
-                     (static_cast<uint32_t>(block_[position + 2u]) << 8u) |
-                     static_cast<uint32_t>(block_[position + 3u]);
+      words[usize(index)] =
+          (static_cast<uint32_t>(block_[usize(position)]) << 24u) |
+          (static_cast<uint32_t>(block_[usize(position + 1u)]) << 16u) |
+          (static_cast<uint32_t>(block_[usize(position + 2u)]) << 8u) |
+          static_cast<uint32_t>(block_[usize(position + 3u)]);
     }
     for (uint32_t index = 16u; index < 64u; ++index) {
-      const auto previous = words[index - 15u];
-      const auto near = words[index - 2u];
+      const auto previous = words[usize(index - 15u)];
+      const auto near = words[usize(index - 2u)];
       const auto first = rotate_right(previous, 7u) ^
                          rotate_right(previous, 18u) ^ (previous >> 3u);
       const auto second =
           rotate_right(near, 17u) ^ rotate_right(near, 19u) ^ (near >> 10u);
-      words[index] = words[index - 16u] + first + words[index - 7u] + second;
+      words[usize(index)] =
+          words[usize(index - 16u)] + first + words[usize(index - 7u)] + second;
     }
 
-    auto a = state_[0];
-    auto b = state_[1];
-    auto c = state_[2];
-    auto d = state_[3];
-    auto e = state_[4];
-    auto f = state_[5];
-    auto g = state_[6];
-    auto h = state_[7];
+    auto a = state_[usize(0)];
+    auto b = state_[usize(1)];
+    auto c = state_[usize(2)];
+    auto d = state_[usize(3)];
+    auto e = state_[usize(4)];
+    auto f = state_[usize(5)];
+    auto g = state_[usize(6)];
+    auto h = state_[usize(7)];
     for (uint32_t index{}; index < 64u; ++index) {
       const auto sigma_one =
           rotate_right(e, 6u) ^ rotate_right(e, 11u) ^ rotate_right(e, 25u);
       const auto choice = (e & f) ^ ((~e) & g);
-      const auto first =
-          h + sigma_one + choice + SHA256_CONSTANTS[index] + words[index];
+      const auto first = h + sigma_one + choice +
+                         SHA256_CONSTANTS[usize(index)] + words[usize(index)];
       const auto sigma_zero =
           rotate_right(a, 2u) ^ rotate_right(a, 13u) ^ rotate_right(a, 22u);
       const auto majority = (a & b) ^ (a & c) ^ (b & c);
@@ -78,14 +80,14 @@ class BuiltinSha256 {
       b = a;
       a = first + second;
     }
-    state_[0] += a;
-    state_[1] += b;
-    state_[2] += c;
-    state_[3] += d;
-    state_[4] += e;
-    state_[5] += f;
-    state_[6] += g;
-    state_[7] += h;
+    state_[usize(0)] += a;
+    state_[usize(1)] += b;
+    state_[usize(2)] += c;
+    state_[usize(3)] += d;
+    state_[usize(4)] += e;
+    state_[usize(5)] += f;
+    state_[usize(6)] += g;
+    state_[usize(7)] += h;
   }
 
 public:
@@ -95,7 +97,7 @@ public:
     const auto length = static_cast<uint64_t>(input.len().to_primitive());
     length_ += length;
     for (uint64_t index{}; index < length; ++index) {
-      block_[block_length_++] = input[usize(index)].to_primitive();
+      block_[usize(block_length_++)] = input[usize(index)].to_primitive();
       if (block_length_ != 64u)
         continue;
       transform();
@@ -105,18 +107,19 @@ public:
 
   auto finalize() && noexcept -> array<u8, 32> {
     const auto bit_length = length_ * 8u;
-    block_[block_length_++] = 0x80u;
+    block_[usize(block_length_++)] = 0x80u;
     if (block_length_ > 56u) {
       while (block_length_ < 64u)
-        block_[block_length_++] = 0u;
+        block_[usize(block_length_++)] = 0u;
       transform();
       block_length_ = 0u;
     }
     while (block_length_ < 56u)
-      block_[block_length_++] = 0u;
+      block_[usize(block_length_++)] = 0u;
     for (uint32_t index{}; index < 8u; ++index) {
       const auto shift = 56u - index * 8u;
-      block_[56u + index] = static_cast<uint8_t>((bit_length >> shift) & 0xffu);
+      block_[usize(56u + index)] =
+          static_cast<uint8_t>((bit_length >> shift) & 0xffu);
     }
     transform();
 
@@ -125,7 +128,7 @@ public:
       for (uint32_t byte_index{}; byte_index < 4u; ++byte_index) {
         const auto shift = 24u - byte_index * 8u;
         result[usize(index * 4u + byte_index)] =
-            u8((state_[index] >> shift) & 0xffu);
+            u8((state_[usize(index)] >> shift) & 0xffu);
       }
     }
     return result;

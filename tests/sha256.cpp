@@ -32,10 +32,7 @@ TEST(Sha256, IncrementalMatchesOneShot) {
       auto remaining = input.len() - offset;
       auto count = remaining < chunk_size ? remaining : chunk_size;
       ASSERT_TRUE(
-          state
-              .update(rstd::slice<rstd::u8>::from_raw_parts(
-                  input.as_bytes().as_raw_ptr() + offset.to_primitive(), count))
-              .is_ok());
+          state.update(input.as_bytes().subslice(offset, count)).is_ok());
     }
     EXPECT_EQ(licrypto::sha256_hex(rstd::move(state).finalize().unwrap()),
               expected);
@@ -51,14 +48,10 @@ TEST(Sha256, IncrementalCoversPaddingBoundaries) {
       input.push(rstd::u8(index.to_primitive() & 0xffu));
     auto state = licrypto::Sha256::make().unwrap();
     auto split = length / rstd::usize(2);
-    ASSERT_TRUE(state
-                    .update(rstd::slice<rstd::u8>::from_raw_parts(
-                        input.as_ptr(), split))
-                    .is_ok());
-    ASSERT_TRUE(state
-                    .update(rstd::slice<rstd::u8>::from_raw_parts(
-                        input.as_ptr() + split.to_primitive(), length - split))
-                    .is_ok());
+    ASSERT_TRUE(
+        state.update(input.as_slice().subslice(rstd::usize(), split)).is_ok());
+    ASSERT_TRUE(
+        state.update(input.as_slice().subslice(split, length - split)).is_ok());
     EXPECT_EQ(licrypto::sha256_hex(rstd::move(state).finalize().unwrap()),
               licrypto::sha256_hex(input.as_slice()).unwrap());
   }

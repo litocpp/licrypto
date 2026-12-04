@@ -6,6 +6,7 @@ export module licrypto:base64;
 import rstd;
 
 using namespace rstd::prelude;
+using namespace rstd::literals;
 using ::alloc::string::String;
 using ::alloc::vec::Vec;
 
@@ -18,9 +19,13 @@ class Base64DecodeError {
 };
 
 auto base64_encode(slice<u8> input) -> String {
-  static constexpr char alphabet[] =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  static constexpr auto alphabet =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"_bytes;
   auto result = String::make();
+  auto append = [&](uint32_t sextet) {
+    result.push_ascii(
+        static_cast<char>(alphabet[usize(sextet)].to_primitive()));
+  };
   const auto complete_groups = input.len() / usize(3);
   result.reserve(complete_groups * usize(4) +
                  (input.len() % usize(3) == usize() ? usize() : usize(4)));
@@ -32,27 +37,27 @@ auto base64_encode(slice<u8> input) -> String {
         static_cast<uint32_t>(input[position + usize(1)].to_primitive());
     const auto third =
         static_cast<uint32_t>(input[position + usize(2)].to_primitive());
-    result.push_ascii(alphabet[first >> 2u]);
-    result.push_ascii(alphabet[((first & 0x03u) << 4u) | (second >> 4u)]);
-    result.push_ascii(alphabet[((second & 0x0fu) << 2u) | (third >> 6u)]);
-    result.push_ascii(alphabet[third & 0x3fu]);
+    append(first >> 2u);
+    append(((first & 0x03u) << 4u) | (second >> 4u));
+    append(((second & 0x0fu) << 2u) | (third >> 6u));
+    append(third & 0x3fu);
     position += usize(3);
   }
 
   const auto remaining = input.len() - position;
   if (remaining == usize(1)) {
     const auto first = static_cast<uint32_t>(input[position].to_primitive());
-    result.push_ascii(alphabet[first >> 2u]);
-    result.push_ascii(alphabet[(first & 0x03u) << 4u]);
+    append(first >> 2u);
+    append((first & 0x03u) << 4u);
     result.push_ascii('=');
     result.push_ascii('=');
   } else if (remaining == usize(2)) {
     const auto first = static_cast<uint32_t>(input[position].to_primitive());
     const auto second =
         static_cast<uint32_t>(input[position + usize(1)].to_primitive());
-    result.push_ascii(alphabet[first >> 2u]);
-    result.push_ascii(alphabet[((first & 0x03u) << 4u) | (second >> 4u)]);
-    result.push_ascii(alphabet[(second & 0x0fu) << 2u]);
+    append(first >> 2u);
+    append(((first & 0x03u) << 4u) | (second >> 4u));
+    append((second & 0x0fu) << 2u);
     result.push_ascii('=');
   }
   return result;

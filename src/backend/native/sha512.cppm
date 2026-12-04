@@ -7,7 +7,7 @@ constexpr auto rotate_right(uint64_t value, uint64_t count) noexcept
   return (value >> count) | (value << (64u - count));
 }
 
-constexpr uint64_t SHA512_CONSTANTS[] = {
+constexpr array<uint64_t, 80> SHA512_CONSTANTS = {
     0x428a2f98d728ae22ull, 0x7137449123ef65cdull, 0xb5c0fbcfec4d3b2full,
     0xe9b5dba58189dbbcull, 0x3956c25bf348b538ull, 0x59f111f1b605d019ull,
     0x923f82a4af194f9bull, 0xab1c5ed5da6d8118ull, 0xd807aa98a3030242ull,
@@ -38,53 +38,55 @@ constexpr uint64_t SHA512_CONSTANTS[] = {
 };
 
 class BuiltinSha512 {
-  uint64_t state_[8] = {
+  array<uint64_t, 8> state_ = {
       0x6a09e667f3bcc908ull, 0xbb67ae8584caa73bull, 0x3c6ef372fe94f82bull,
       0xa54ff53a5f1d36f1ull, 0x510e527fade682d1ull, 0x9b05688c2b3e6c1full,
       0x1f83d9abfb41bd6bull, 0x5be0cd19137e2179ull,
   };
-  uint8_t block_[128]{};
+  array<uint8_t, 128> block_{};
   uint64_t length_high_{};
   uint64_t length_low_{};
   uint32_t block_length_{};
 
   void transform() noexcept {
-    uint64_t words[80]{};
+    array<uint64_t, 80> words{};
     for (uint32_t index{}; index < 16u; ++index) {
       const auto position = index * 8u;
-      words[index] = (static_cast<uint64_t>(block_[position]) << 56u) |
-                     (static_cast<uint64_t>(block_[position + 1u]) << 48u) |
-                     (static_cast<uint64_t>(block_[position + 2u]) << 40u) |
-                     (static_cast<uint64_t>(block_[position + 3u]) << 32u) |
-                     (static_cast<uint64_t>(block_[position + 4u]) << 24u) |
-                     (static_cast<uint64_t>(block_[position + 5u]) << 16u) |
-                     (static_cast<uint64_t>(block_[position + 6u]) << 8u) |
-                     static_cast<uint64_t>(block_[position + 7u]);
+      words[usize(index)] =
+          (static_cast<uint64_t>(block_[usize(position)]) << 56u) |
+          (static_cast<uint64_t>(block_[usize(position + 1u)]) << 48u) |
+          (static_cast<uint64_t>(block_[usize(position + 2u)]) << 40u) |
+          (static_cast<uint64_t>(block_[usize(position + 3u)]) << 32u) |
+          (static_cast<uint64_t>(block_[usize(position + 4u)]) << 24u) |
+          (static_cast<uint64_t>(block_[usize(position + 5u)]) << 16u) |
+          (static_cast<uint64_t>(block_[usize(position + 6u)]) << 8u) |
+          static_cast<uint64_t>(block_[usize(position + 7u)]);
     }
     for (uint32_t index = 16u; index < 80u; ++index) {
-      const auto previous = words[index - 15u];
-      const auto near = words[index - 2u];
+      const auto previous = words[usize(index - 15u)];
+      const auto near = words[usize(index - 2u)];
       const auto first = rotate_right(previous, 1u) ^
                          rotate_right(previous, 8u) ^ (previous >> 7u);
       const auto second =
           rotate_right(near, 19u) ^ rotate_right(near, 61u) ^ (near >> 6u);
-      words[index] = words[index - 16u] + first + words[index - 7u] + second;
+      words[usize(index)] =
+          words[usize(index - 16u)] + first + words[usize(index - 7u)] + second;
     }
 
-    auto a = state_[0];
-    auto b = state_[1];
-    auto c = state_[2];
-    auto d = state_[3];
-    auto e = state_[4];
-    auto f = state_[5];
-    auto g = state_[6];
-    auto h = state_[7];
+    auto a = state_[usize(0)];
+    auto b = state_[usize(1)];
+    auto c = state_[usize(2)];
+    auto d = state_[usize(3)];
+    auto e = state_[usize(4)];
+    auto f = state_[usize(5)];
+    auto g = state_[usize(6)];
+    auto h = state_[usize(7)];
     for (uint32_t index{}; index < 80u; ++index) {
       const auto sigma_one =
           rotate_right(e, 14u) ^ rotate_right(e, 18u) ^ rotate_right(e, 41u);
       const auto choice = (e & f) ^ ((~e) & g);
-      const auto first =
-          h + sigma_one + choice + SHA512_CONSTANTS[index] + words[index];
+      const auto first = h + sigma_one + choice +
+                         SHA512_CONSTANTS[usize(index)] + words[usize(index)];
       const auto sigma_zero =
           rotate_right(a, 28u) ^ rotate_right(a, 34u) ^ rotate_right(a, 39u);
       const auto majority = (a & b) ^ (a & c) ^ (b & c);
@@ -98,14 +100,14 @@ class BuiltinSha512 {
       b = a;
       a = first + second;
     }
-    state_[0] += a;
-    state_[1] += b;
-    state_[2] += c;
-    state_[3] += d;
-    state_[4] += e;
-    state_[5] += f;
-    state_[6] += g;
-    state_[7] += h;
+    state_[usize(0)] += a;
+    state_[usize(1)] += b;
+    state_[usize(2)] += c;
+    state_[usize(3)] += d;
+    state_[usize(4)] += e;
+    state_[usize(5)] += f;
+    state_[usize(6)] += g;
+    state_[usize(7)] += h;
   }
 
 public:
@@ -117,7 +119,7 @@ public:
     if (length_low_ < length)
       ++length_high_;
     for (uint64_t index{}; index < length; ++index) {
-      block_[block_length_++] = input[usize(index)].to_primitive();
+      block_[usize(block_length_++)] = input[usize(index)].to_primitive();
       if (block_length_ != 128u)
         continue;
       transform();
@@ -128,20 +130,20 @@ public:
   auto finalize() && noexcept -> array<u8, 64> {
     const auto bit_length_high = (length_high_ << 3u) | (length_low_ >> 61u);
     const auto bit_length_low = length_low_ << 3u;
-    block_[block_length_++] = 0x80u;
+    block_[usize(block_length_++)] = 0x80u;
     if (block_length_ > 112u) {
       while (block_length_ < 128u)
-        block_[block_length_++] = 0u;
+        block_[usize(block_length_++)] = 0u;
       transform();
       block_length_ = 0u;
     }
     while (block_length_ < 112u)
-      block_[block_length_++] = 0u;
+      block_[usize(block_length_++)] = 0u;
     for (uint32_t index{}; index < 8u; ++index) {
       const auto shift = 56u - index * 8u;
-      block_[112u + index] =
+      block_[usize(112u + index)] =
           static_cast<uint8_t>((bit_length_high >> shift) & 0xffu);
-      block_[120u + index] =
+      block_[usize(120u + index)] =
           static_cast<uint8_t>((bit_length_low >> shift) & 0xffu);
     }
     transform();
@@ -151,7 +153,7 @@ public:
       for (uint32_t byte_index{}; byte_index < 8u; ++byte_index) {
         const auto shift = 56u - byte_index * 8u;
         result[usize(index * 8u + byte_index)] =
-            u8((state_[index] >> shift) & 0xffu);
+            u8((state_[usize(index)] >> shift) & 0xffu);
       }
     }
     return result;

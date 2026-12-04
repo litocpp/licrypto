@@ -25,14 +25,10 @@ TEST(Md5, PublishedVectorsAndIncremental) {
     auto bytes = vector.input.as_bytes();
     for (usize split{}; split <= bytes.len(); ++split) {
       auto state = licrypto::Md5::make().unwrap();
+      ASSERT_TRUE(state.update(bytes.subslice(usize(), split)).is_ok());
       ASSERT_TRUE(
-          state.update(slice<u8>::from_raw_parts(bytes.as_raw_ptr(), split))
+          state.update(bytes.subslice(usize(split), bytes.len() - split))
               .is_ok());
-      ASSERT_TRUE(state
-                      .update(slice<u8>::from_raw_parts(
-                          bytes.as_raw_ptr() + split.to_primitive(),
-                          bytes.len() - split))
-                      .is_ok());
       EXPECT_EQ(licrypto::md5_hex(rstd::move(state).finalize().unwrap()),
                 vector.digest);
     }
@@ -58,12 +54,10 @@ TEST(Md5, BinaryAndPaddingBoundaries) {
       bytes.push(u8(i.to_primitive()));
     for (usize split{}; split <= bytes.len(); ++split) {
       auto state = licrypto::Md5::make().unwrap();
-      ASSERT_TRUE(state.update(slice<u8>::from_raw_parts(bytes.as_ptr(), split))
+      ASSERT_TRUE(state.update(bytes.as_slice().subslice(rstd::usize(), split))
                       .is_ok());
       ASSERT_TRUE(
-          state
-              .update(slice<u8>::from_raw_parts(
-                  bytes.as_ptr() + split.to_primitive(), bytes.len() - split))
+          state.update(bytes.as_slice().subslice(split, bytes.len() - split))
               .is_ok());
       EXPECT_EQ(licrypto::md5_hex(rstd::move(state).finalize().unwrap()),
                 vector.digest);

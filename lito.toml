@@ -14,6 +14,7 @@ name = "licrypto-tests"
 sources = ["tests/base64.cpp", "tests/main.cpp", "tests/md5.cpp", "tests/sha1.cpp", "tests/sha256.cpp", "tests/sha512.cpp", "tests/hmac_sha256.cpp", "tests/state.cpp", "tests/tls_session.cpp", "tests/tls_stream.cpp", "tests/checksum.cpp"]
 
 [profile.base]
+safety = true
 exceptions = false
 rtti = false
 
