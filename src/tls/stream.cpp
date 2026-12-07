@@ -63,6 +63,7 @@ template <class T, class Input = empty> struct Request {
 };
 struct ReadInput {
   usize maximum;
+  rstd::alloc::SharedAllocator allocator;
 };
 struct WriteInput {
   Bytes data;
@@ -540,7 +541,7 @@ class ConnectionDriver {
                     (*read)->input.maximum < options_.maximum_buffered_plaintext
                         ? (*read)->input.maximum
                         : options_.maximum_buffered_plaintext;
-                auto plain = session_.read(maximum);
+                auto plain = session_.read(maximum, (*read)->input.allocator.clone());
                 if (plain.is_err()) {
                   fail(rstd::move(plain).unwrap_err());
                   continue;
@@ -784,14 +785,14 @@ auto Acceptor::accept(rstd::net::TcpStream transport) const
     -> rstd::async::coro<CryptoResult<Stream>> {
   return accept_owned(context_.clone(), rstd::move(transport), options_);
 }
-auto Stream::recv(usize maximum_size) const
+auto Stream::recv(usize maximum_size, rstd::alloc::SharedAllocator allocator) const
     -> rstd::async::coro<CryptoResult<Bytes>> {
   if (!owner_)
     return ready_result<Bytes>(Err(Error::Closed()));
   if (maximum_size == usize())
     return ready_result<Bytes>(Err(Error::Io(rstd::io::Error::from_kind(
         rstd::io::ErrorKind{rstd::io::ErrorKind::InvalidInput}))));
-  auto request = Arc<ReadRequest>::make(ReadInput{maximum_size});
+  auto request = Arc<ReadRequest>::make(ReadInput{maximum_size, rstd::move(allocator)});
   {
     auto state = owner_->shared->commands.lock().unwrap();
     if (state->closed)

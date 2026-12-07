@@ -26,7 +26,8 @@ public:
   Stream(Stream &&) noexcept;
   auto operator=(Stream &&) noexcept -> Stream &;
   ~Stream();
-  auto recv(usize maximum_size = usize(65536)) const
+  auto recv(usize maximum_size = usize(65536),
+            rstd::alloc::SharedAllocator allocator = {}) const
       -> rstd::async::coro<CryptoResult<rstd::bytes::Bytes>>;
   auto send(rstd::bytes::Bytes input) const
       -> rstd::async::coro<CryptoResult<usize>>;

@@ -179,7 +179,8 @@ auto Session::handshake() -> CryptoResult<bool> {
   state->ready = true;
   return Ok(true);
 }
-auto Session::read(usize maximum_size) -> CryptoResult<Option<Bytes>> {
+auto Session::read(usize maximum_size, rstd::alloc::SharedAllocator allocator)
+    -> CryptoResult<Option<Bytes>> {
   auto *state = static_cast<SessionState *>(state_);
   rstd_try(session_live(state, "TLS read"_str));
   if (!state->ready || maximum_size == usize())
@@ -188,7 +189,11 @@ auto Session::read(usize maximum_size) -> CryptoResult<Option<Bytes>> {
   auto count = maximum_size < state->context->parameters.maximum_plaintext
                    ? maximum_size
                    : state->context->parameters.maximum_plaintext;
-  auto buffer = BytesMut::with_capacity(count);
+  auto allocated = BytesMut::try_with_capacity_in(count, rstd::move(allocator));
+  if (allocated.is_err())
+    return Err(Error::Io(rstd::io::Error::from_kind(
+        rstd::io::ErrorKind{rstd::io::ErrorKind::OutOfMemory})));
+  auto buffer = rstd::move(allocated).unwrap();
   size_t transferred{};
   state->needs_input = false;
   ERR_clear_error();

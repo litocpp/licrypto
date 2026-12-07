@@ -20,7 +20,8 @@ public:
   auto drain(usize maximum_size = usize(16384))
       -> CryptoResult<rstd::bytes::Bytes>;
   auto handshake() -> CryptoResult<bool>;
-  auto read(usize maximum_size) -> CryptoResult<Option<rstd::bytes::Bytes>>;
+  auto read(usize maximum_size, rstd::alloc::SharedAllocator allocator = {})
+      -> CryptoResult<Option<rstd::bytes::Bytes>>;
   auto start_write(rstd::bytes::Bytes input) -> CryptoResult<empty>;
   auto write() -> CryptoResult<Option<usize>>;
   auto shutdown(CloseMode mode = CloseMode::WaitPeer) -> CryptoResult<bool>;
