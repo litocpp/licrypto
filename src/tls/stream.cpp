@@ -32,12 +32,12 @@ template <class T, class Input = empty> struct Request {
     auto state = reply.lock().unwrap();
     return state->consumed;
   }
-  void cancel() {
+  void cancel() const {
     auto state = reply.lock().unwrap();
     state->canceled = true;
     state->waker = None();
   }
-  auto complete(CryptoResult<T> result) -> bool {
+  auto complete(CryptoResult<T> result) const -> bool {
     Option<rstd::task::Waker> wake;
     {
       auto state = reply.lock().unwrap();
@@ -50,7 +50,7 @@ template <class T, class Input = empty> struct Request {
       rstd::move(*wake).wake();
     return true;
   }
-  auto poll(rstd::task::Context &cx) -> rstd::task::Poll<CryptoResult<T>> {
+  auto poll(rstd::task::Context &cx) const -> rstd::task::Poll<CryptoResult<T>> {
     auto state = reply.lock().unwrap();
     if (state->result) {
       state->consumed = true;
@@ -68,8 +68,6 @@ struct ReadInput {
 struct WriteInput {
   Bytes data;
   bool all;
-  usize accepted{};
-  bool started = false;
 };
 using ReadRequest = Request<Bytes, ReadInput>;
 using WriteRequest = Request<usize, WriteInput>;
@@ -255,6 +253,10 @@ class ConnectionDriver {
   Option<Bytes> plaintext_;
   Option<Arc<ReadRequest>> delivery_;
   usize delivered_{};
+  struct {
+    usize accepted{};
+    bool started = false;
+  } write_progress_;
   bool ready_ = false;
   CloseMode close_mode_ = CloseMode::WaitPeer;
   bool closing_ = false;
@@ -335,6 +337,10 @@ class ConnectionDriver {
     auto state = shared_->commands.lock().unwrap();
     if (state->read && (*state->read).as_ptr() == request.as_ptr())
       state->read = None();
+  }
+  void clear_write() {
+    shared_->commands.lock().unwrap()->write = None();
+    write_progress_ = {};
   }
   auto consume_delivery() -> bool {
     if (!delivery_)
@@ -491,21 +497,21 @@ class ConnectionDriver {
             flush = Some((*state->flush).clone());
         }
         if (write) {
-          auto &request = **write;
-          auto &input = request.input;
-          if (request.canceled() && !input.started) {
-            auto state = shared_->commands.lock().unwrap();
-            state->write = None();
+          const auto &request = **write;
+          const auto &input = request.input;
+          if (request.canceled() && !write_progress_.started) {
+            clear_write();
             changed = true;
           } else {
-            if (!input.started) {
+            if (!write_progress_.started) {
               output_target_ = FailureTarget::Write;
-              auto started = session_.start_write(input.data.clone());
+              auto remaining = input.data.slice(write_progress_.accepted, input.data.len());
+              auto started = session_.start_write(rstd::move(remaining));
               if (started.is_err()) {
                 fail(rstd::move(started).unwrap_err(), FailureTarget::Write);
                 continue;
               }
-              input.started = true;
+              write_progress_.started = true;
               changed = true;
             }
             auto written = session_.write();
@@ -514,17 +520,12 @@ class ConnectionDriver {
               continue;
             }
             if (written->is_some()) {
-              auto count = **written;
-              input.data.advance(count);
-              input.accepted += count;
-              input.started = false;
+              const auto accepted = write_progress_.accepted += **written;
+              write_progress_.started = false;
               changed = true;
-              if (!input.all || input.data.is_empty() || request.canceled()) {
-                {
-                  auto state = shared_->commands.lock().unwrap();
-                  state->write = None();
-                }
-                request.complete(Ok(input.accepted));
+              if (!input.all || accepted == input.data.len() || request.canceled()) {
+                clear_write();
+                request.complete(Ok(accepted));
               }
             }
           }

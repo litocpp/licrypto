@@ -150,7 +150,7 @@ auto Identity::from_pem(Bytes certificates, Bytes key)
 int select_alpn(SSL *, const unsigned char **selected,
                 unsigned char *selected_length, const unsigned char *input,
                 unsigned input_length, void *argument) {
-  auto &state = *static_cast<ContextState *>(argument);
+  const auto &state = *static_cast<const ContextState *>(argument);
   unsigned char *protocol = nullptr;
   auto rc = SSL_select_next_proto(
       &protocol, selected_length,
@@ -203,12 +203,15 @@ auto make_context(Parameters parameters, bool client)
                   state->parameters.maximum_certificate_bytes.to_primitive()));
   SSL_CTX_set_verify(handle, client ? SSL_VERIFY_PEER : SSL_VERIFY_NONE,
                      nullptr);
-  for (const auto &protocol : state->parameters.application_protocols) {
-    if (protocol.is_empty() || protocol.len() > usize(255) ||
-        state->alpn.len() + protocol.len() + usize(1) > usize(65535))
-      return Err(Error::Configuration("invalid ALPN protocol length"_Str));
-    state->alpn.push(u8(protocol.len().to_primitive()));
-    state->alpn.extend_from_slice(protocol.as_str().as_bytes());
+  {
+    auto &context = state.get_mut().unwrap().get_mut();
+    for (const auto &protocol : context.parameters.application_protocols) {
+      if (protocol.is_empty() || protocol.len() > usize(255) ||
+          context.alpn.len() + protocol.len() + usize(1) > usize(65535))
+        return Err(Error::Configuration("invalid ALPN protocol length"_Str));
+      context.alpn.push(u8(protocol.len().to_primitive()));
+      context.alpn.extend_from_slice(protocol.as_str().as_bytes());
+    }
   }
   if (!state->alpn.is_empty()) {
     if (client) {
