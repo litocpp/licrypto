@@ -1,3 +1,13 @@
+<release version="0.2.3" date="2026-12-11">
+  <description>
+    <ul>
+      <li>Use checked buffers in digest operations.</li>
+      <li>Use checked buffers in Base64 operations.</li>
+      <li>Allow TLS reads to use a shared allocator.</li>
+      <li>Keep TLS write progress in ConnectionDriver across asynchronous writes.</li>
+    </ul>
+  </description>
+</release>
 <release version="0.2.2" date="2026-11-17">
   <description>
     <ul>

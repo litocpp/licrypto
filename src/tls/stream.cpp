@@ -50,7 +50,8 @@ template <class T, class Input = empty> struct Request {
       rstd::move(*wake).wake();
     return true;
   }
-  auto poll(rstd::task::Context &cx) const -> rstd::task::Poll<CryptoResult<T>> {
+  auto poll(rstd::task::Context &cx) const
+      -> rstd::task::Poll<CryptoResult<T>> {
     auto state = reply.lock().unwrap();
     if (state->result) {
       state->consumed = true;
@@ -505,7 +506,8 @@ class ConnectionDriver {
           } else {
             if (!write_progress_.started) {
               output_target_ = FailureTarget::Write;
-              auto remaining = input.data.slice(write_progress_.accepted, input.data.len());
+              auto remaining =
+                  input.data.slice(write_progress_.accepted, input.data.len());
               auto started = session_.start_write(rstd::move(remaining));
               if (started.is_err()) {
                 fail(rstd::move(started).unwrap_err(), FailureTarget::Write);
@@ -523,7 +525,8 @@ class ConnectionDriver {
               const auto accepted = write_progress_.accepted += **written;
               write_progress_.started = false;
               changed = true;
-              if (!input.all || accepted == input.data.len() || request.canceled()) {
+              if (!input.all || accepted == input.data.len() ||
+                  request.canceled()) {
                 clear_write();
                 request.complete(Ok(accepted));
               }
@@ -542,7 +545,8 @@ class ConnectionDriver {
                     (*read)->input.maximum < options_.maximum_buffered_plaintext
                         ? (*read)->input.maximum
                         : options_.maximum_buffered_plaintext;
-                auto plain = session_.read(maximum, (*read)->input.allocator.clone());
+                auto plain =
+                    session_.read(maximum, (*read)->input.allocator.clone());
                 if (plain.is_err()) {
                   fail(rstd::move(plain).unwrap_err());
                   continue;
@@ -786,14 +790,16 @@ auto Acceptor::accept(rstd::net::TcpStream transport) const
     -> rstd::async::coro<CryptoResult<Stream>> {
   return accept_owned(context_.clone(), rstd::move(transport), options_);
 }
-auto Stream::recv(usize maximum_size, rstd::alloc::SharedAllocator allocator) const
+auto Stream::recv(usize maximum_size,
+                  rstd::alloc::SharedAllocator allocator) const
     -> rstd::async::coro<CryptoResult<Bytes>> {
   if (!owner_)
     return ready_result<Bytes>(Err(Error::Closed()));
   if (maximum_size == usize())
     return ready_result<Bytes>(Err(Error::Io(rstd::io::Error::from_kind(
         rstd::io::ErrorKind{rstd::io::ErrorKind::InvalidInput}))));
-  auto request = Arc<ReadRequest>::make(ReadInput{maximum_size, rstd::move(allocator)});
+  auto request =
+      Arc<ReadRequest>::make(ReadInput{maximum_size, rstd::move(allocator)});
   {
     auto state = owner_->shared->commands.lock().unwrap();
     if (state->closed)
