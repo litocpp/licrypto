@@ -24,6 +24,22 @@ TEST(Checksum, Crc32AcrossByteRange) {
   EXPECT_EQ(crc.value(), u32(0x29058c73u));
 }
 
+TEST(Checksum, Crc32UnalignedBlocksAndTails) {
+  array<u8, 260> bytes;
+  for (unsigned index = 0; index < 260; ++index)
+    bytes[usize(index)] = u8((index * 73 + 19) & 255u);
+  const auto input = bytes.as_slice().subslice(usize(1), usize(259));
+  EXPECT_EQ(licrypto::crc32_ieee(input), u32(0x5c86b164u));
+
+  for (usize split; split < usize(32); ++split) {
+    auto state = licrypto::Crc32Ieee::make();
+    state.update(input.subslice(usize(), split));
+    state.update({});
+    state.update(input.subslice(split, input.len() - split));
+    EXPECT_EQ(state.value(), u32(0x5c86b164u));
+  }
+}
+
 TEST(Checksum, SplitCopyAndReset) {
   auto crc = licrypto::Crc32Ieee::make();
   auto adler = licrypto::Adler32::make();
@@ -46,4 +62,20 @@ TEST(Checksum, SplitCopyAndReset) {
     byte = u8(255);
   adler.update(bytes.as_slice());
   EXPECT_EQ(adler.value(), u32(0x09b1b3d3u));
+}
+
+TEST(Checksum, Adler32AcrossVectorAndModulusBoundaries) {
+  array<u8, 5601> bytes;
+  for (unsigned index = 0; index < 5601; ++index)
+    bytes[usize(index)] = u8((index * 29 + index / 7 * 11) & 255u);
+  const auto input = bytes.as_slice();
+  EXPECT_EQ(licrypto::adler32(input), u32(0x4fffe2d7u));
+
+  for (const auto split : {31u, 32u, 33u, 5551u, 5552u, 5553u}) {
+    auto state = licrypto::Adler32::make();
+    state.update(input.subslice(usize(), usize(split)));
+    state.update({});
+    state.update(input.subslice(usize(split), input.len() - usize(split)));
+    EXPECT_EQ(state.value(), u32(0x4fffe2d7u));
+  }
 }
