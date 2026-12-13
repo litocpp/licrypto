@@ -2,10 +2,13 @@ export module licrypto:tls.session;
 export import :tls.context;
 import rstd;
 using namespace rstd::prelude;
+namespace licrypto::tls {
+struct SessionState;
+}
 export namespace licrypto::tls {
 class Session {
-  void *state_ = nullptr;
-  explicit Session(void *state) : state_(state) {}
+  Option<Box<SessionState>> state_;
+  explicit Session(Box<SessionState> state);
 
 public:
   Session(const Session &) = delete;

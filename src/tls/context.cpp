@@ -7,6 +7,7 @@ module;
 module licrypto;
 import :tls.context;
 import :tls.backend;
+import :backend.openssl.bytes;
 import rstd;
 using namespace rstd::prelude;
 using namespace rstd::literals;
@@ -150,19 +151,20 @@ auto Identity::from_pem(Bytes certificates, Bytes key)
 int select_alpn(SSL *, const unsigned char **selected,
                 unsigned char *selected_length, const unsigned char *input,
                 unsigned input_length, void *argument) {
-  const auto &state = *static_cast<const ContextState *>(argument);
+  // SSL_CTX retains this callback argument for the lifetime of ContextState.
+  const auto &state = [&]() -> const ContextState & {
+    [[unsafe]] { return *static_cast<const ContextState *>(argument); }
+  }();
   unsigned char *protocol = nullptr;
   auto rc = SSL_select_next_proto(
-      &protocol, selected_length,
-      reinterpret_cast<const unsigned char *>(
-          state.alpn.as_slice().as_raw_ptr()),
+      &protocol, selected_length, backend::input_bytes(state.alpn.as_slice()),
       static_cast<unsigned>(state.alpn.len().to_primitive()), input,
       input_length);
   if (rc != OPENSSL_NPN_NEGOTIATED)
     return state.parameters.require_application_protocol
                ? SSL_TLSEXT_ERR_ALERT_FATAL
                : SSL_TLSEXT_ERR_NOACK;
-  *selected = protocol;
+  [[unsafe]] { *selected = protocol; }
   return SSL_TLSEXT_ERR_OK;
 }
 auto make_context(Parameters parameters, bool client)
@@ -216,9 +218,7 @@ auto make_context(Parameters parameters, bool client)
   if (!state->alpn.is_empty()) {
     if (client) {
       if (SSL_CTX_set_alpn_protos(
-              handle,
-              reinterpret_cast<const unsigned char *>(
-                  state->alpn.as_slice().as_raw_ptr()),
+              handle, backend::input_bytes(state->alpn.as_slice()),
               static_cast<unsigned>(state->alpn.len().to_primitive())) != 0)
         return Err(backend::openssl_failure("SSL_CTX_set_alpn_protos"_str));
     } else
@@ -234,7 +234,9 @@ auto install_identity(SSL_CTX *handle, const IdentityState &identity)
       SSL_CTX_check_private_key(handle) != 1)
     return Err(backend::openssl_failure("SSL_CTX_use_identity"_str));
   for (usize i(1); i < identity.chain.len(); ++i) {
-    if (SSL_CTX_add1_chain_cert(handle, identity.chain[i]) != 1)
+    long added;
+    [[unsafe]] { added = SSL_CTX_add1_chain_cert(handle, identity.chain[i]); }
+    if (added != 1)
       return Err(backend::openssl_failure("SSL_CTX_add1_chain_cert"_str));
   }
   return Ok(empty{});
@@ -248,8 +250,9 @@ auto Context::client(Trust trust, Parameters parameters,
   SSL_CTX_set_verify(state->handle,
                      trust.verify_peer ? SSL_VERIFY_PEER : SSL_VERIFY_NONE,
                      nullptr);
-  if (identity)
-    rstd_try(install_identity(state->handle, *identity->state_));
+  if (identity) {
+    [[unsafe]] { rstd_try(install_identity(state->handle, *identity->state_)); }
+  }
   if (trust.use_system_roots &&
       SSL_CTX_set_default_verify_paths(state->handle) != 1)
     return Err(

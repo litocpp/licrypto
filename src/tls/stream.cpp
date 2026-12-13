@@ -106,7 +106,7 @@ auto take_operation_error(Commands &state, FailureTarget target) -> Error {
     return state.error.take().unwrap();
   for (usize i; i < state.other_errors.len(); ++i)
     if (state.other_errors[i].target == target)
-      return rstd::move(state.other_errors.remove(i).error);
+      return state.other_errors.remove(i).error;
   return Error::Closed();
 }
 auto has_operation_error(const Commands &state, FailureTarget target) -> bool {
@@ -890,7 +890,7 @@ auto Stream::take_error() -> Option<Error> {
   if (state->error)
     return state->error.take();
   if (!state->other_errors.is_empty())
-    return Some(rstd::move(state->other_errors.remove(usize()).error));
+    return Some(state->other_errors.remove(usize()).error);
   return None();
 }
 auto Stream::take_close_error() -> Option<Error> {

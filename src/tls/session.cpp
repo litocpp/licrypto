@@ -6,6 +6,7 @@ module;
 module licrypto;
 import :tls.session;
 import :tls.backend;
+import :backend.openssl.bytes;
 import rstd;
 using namespace rstd::prelude;
 using namespace rstd::literals;
@@ -16,60 +17,49 @@ SessionState::~SessionState() {
   SSL_free(ssl);
   BIO_free(io);
 }
-Session::Session(Session &&other) noexcept
-    : state_(rstd::exchange(other.state_, nullptr)) {}
+Session::Session(Box<SessionState> state) : state_(Some(rstd::move(state))) {}
+Session::Session(Session &&other) noexcept : state_(other.state_.take()) {}
 auto Session::operator=(Session &&other) noexcept -> Session & {
-  if (this != &other) {
-    delete static_cast<SessionState *>(state_);
-    state_ = rstd::exchange(other.state_, nullptr);
-  }
+  if (this != &other)
+    state_ = other.state_.take();
   return *this;
 }
-Session::~Session() { delete static_cast<SessionState *>(state_); }
+Session::~Session() = default;
 
 auto make_session(rstd::sync::Arc<ContextState> context)
-    -> CryptoResult<void *> {
-  auto *state = new SessionState(rstd::move(context));
+    -> CryptoResult<Box<SessionState>> {
+  auto owner = Box<SessionState>::make(rstd::move(context));
+  auto state = owner.deref_mut();
   ERR_clear_error();
   state->ssl = SSL_new(state->context->handle);
-  if (!state->ssl) {
-    auto error = backend::openssl_failure("SSL_new"_str);
-    delete state;
-    return Err(rstd::move(error));
-  }
+  if (!state->ssl)
+    return Err(backend::openssl_failure("SSL_new"_str));
   BIO *internal = nullptr;
   auto capacity = state->context->parameters.bio_capacity.to_primitive();
-  if (BIO_new_bio_pair(&internal, capacity, &state->io, capacity) != 1) {
-    auto error = backend::openssl_failure("BIO_new_bio_pair"_str);
-    delete state;
-    return Err(rstd::move(error));
-  }
+  if (BIO_new_bio_pair(&internal, capacity, &state->io, capacity) != 1)
+    return Err(backend::openssl_failure("BIO_new_bio_pair"_str));
   SSL_set0_rbio(state->ssl, internal);
-  if (BIO_up_ref(internal) != 1) {
-    auto error = backend::openssl_failure("BIO_up_ref"_str);
-    delete state;
-    return Err(rstd::move(error));
-  }
+  if (BIO_up_ref(internal) != 1)
+    return Err(backend::openssl_failure("BIO_up_ref"_str));
   SSL_set0_wbio(state->ssl, internal);
   if (state->context->client)
     SSL_set_connect_state(state->ssl);
   else
     SSL_set_accept_state(state->ssl);
-  return Ok(static_cast<void *>(state));
+  return Ok(rstd::move(owner));
 }
 auto Session::client(const Context &context, ServerName name)
     -> CryptoResult<Session> {
   if (!context.is_client())
     return Err(Error::Configuration("server context used for TLS client"_Str));
   auto session = Session(rstd_try(make_session(context.state_.clone())));
-  auto &state = *static_cast<SessionState *>(session.state_);
-  auto *parameters = SSL_get0_param(state.ssl);
+  auto state = session.state_->deref_mut();
+  auto *parameters = SSL_get0_param(state->ssl);
   ERR_clear_error();
   if (name.is_ip() && context.state_->parameters.verify_hostname) {
-    if (X509_VERIFY_PARAM_set1_ip(parameters,
-                                  reinterpret_cast<const unsigned char *>(
-                                      name.address_.as_slice().as_raw_ptr()),
-                                  name.address_length_.to_primitive()) != 1)
+    if (X509_VERIFY_PARAM_set1_ip(
+            parameters, backend::input_bytes(name.address_.as_slice()),
+            name.address_length_.to_primitive()) != 1)
       return Err(backend::openssl_failure("X509_VERIFY_PARAM_set1_ip"_str));
   } else if (!name.is_ip()) {
     auto encoded = rstd::ffi::CString::make(
@@ -81,7 +71,7 @@ auto Session::client(const Context &context, ServerName name)
                                     X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
     if ((context.state_->parameters.verify_hostname &&
          X509_VERIFY_PARAM_set1_host(parameters, text.as_ptr(), 0) != 1) ||
-        SSL_set_tlsext_host_name(state.ssl, text.as_ptr()) != 1)
+        SSL_set_tlsext_host_name(state->ssl, text.as_ptr()) != 1)
       return Err(backend::openssl_failure("configure TLS peer name"_str));
   }
   return Ok(rstd::move(session));
@@ -91,9 +81,9 @@ auto Session::server(const Context &context) -> CryptoResult<Session> {
     return Err(Error::Configuration("client context used for TLS server"_Str));
   return Ok(Session(rstd_try(make_session(context.state_.clone()))));
 }
-auto session_live(SessionState *state, ref<str> operation)
+auto session_live(const Option<Box<SessionState>> &state, ref<str> operation)
     -> CryptoResult<empty> {
-  if (!state || state->failed)
+  if (!state || state->as_ref()->failed)
     return Err(Error::InvalidState(String::make(operation)));
   return Ok(empty{});
 }
@@ -101,10 +91,13 @@ auto ssl_failure(SessionState &state, int error, ref<str> operation) -> Error {
   state.failed = true;
   auto verification = SSL_get_verify_result(state.ssl);
   if (verification != X509_V_OK) {
-    auto description = String::make();
     auto *text = X509_verify_cert_error_string(verification);
-    while (*text)
-      description.push_ascii(*text++);
+    String description;
+    [[unsafe]] {
+      description =
+          String::make(rstd::ffi::CStr::from_ptr(text).to_str().unwrap_or(
+              "certificate verification failed"_str));
+    }
     ERR_clear_error();
     return Error::Verification(i64(verification), rstd::move(description));
   }
@@ -125,8 +118,8 @@ auto ssl_pending(SessionState &state, int error) -> bool {
   return false;
 }
 auto Session::feed(slice<u8> input) -> CryptoResult<usize> {
-  auto *state = static_cast<SessionState *>(state_);
-  rstd_try(session_live(state, "TLS feed"_str));
+  rstd_try(session_live(state_, "TLS feed"_str));
+  auto state = state_->deref_mut();
   auto available = usize(BIO_ctrl_get_write_guarantee(state->io));
   auto count = input.len() < available ? input.len() : available;
   if (count == usize())
@@ -139,9 +132,9 @@ auto Session::feed(slice<u8> input) -> CryptoResult<usize> {
   return Ok(usize(transferred));
 }
 auto Session::drain(usize maximum_size) -> CryptoResult<Bytes> {
-  auto *state = static_cast<SessionState *>(state_);
-  if (!state || maximum_size == usize())
+  if (!state_ || maximum_size == usize())
     return Err(Error::Configuration("invalid TLS drain"_Str));
+  auto state = state_->deref_mut();
   auto available = usize(BIO_ctrl_pending(state->io));
   auto count = maximum_size < available ? maximum_size : available;
   if (count == usize())
@@ -156,8 +149,8 @@ auto Session::drain(usize maximum_size) -> CryptoResult<Bytes> {
   return Ok(buffer.freeze());
 }
 auto Session::handshake() -> CryptoResult<bool> {
-  auto *state = static_cast<SessionState *>(state_);
-  rstd_try(session_live(state, "TLS handshake"_str));
+  rstd_try(session_live(state_, "TLS handshake"_str));
+  auto state = state_->deref_mut();
   if (state->ready)
     return Ok(true);
   state->needs_input = false;
@@ -181,8 +174,8 @@ auto Session::handshake() -> CryptoResult<bool> {
 }
 auto Session::read(usize maximum_size, rstd::alloc::SharedAllocator allocator)
     -> CryptoResult<Option<Bytes>> {
-  auto *state = static_cast<SessionState *>(state_);
-  rstd_try(session_live(state, "TLS read"_str));
+  rstd_try(session_live(state_, "TLS read"_str));
+  auto state = state_->deref_mut();
   if (!state->ready || maximum_size == usize())
     return Err(Error::InvalidState(
         "TLS read before handshake or with empty buffer"_Str));
@@ -211,8 +204,8 @@ auto Session::read(usize maximum_size, rstd::alloc::SharedAllocator allocator)
   return Ok(Some(buffer.freeze()));
 }
 auto Session::start_write(Bytes input) -> CryptoResult<empty> {
-  auto *state = static_cast<SessionState *>(state_);
-  rstd_try(session_live(state, "TLS start_write"_str));
+  rstd_try(session_live(state_, "TLS start_write"_str));
+  auto state = state_->deref_mut();
   if (!state->ready || (SSL_get_shutdown(state->ssl) & SSL_SENT_SHUTDOWN))
     return Err(Error::Closed());
   if (state->writing)
@@ -225,8 +218,8 @@ auto Session::start_write(Bytes input) -> CryptoResult<empty> {
   return Ok(empty{});
 }
 auto Session::write() -> CryptoResult<Option<usize>> {
-  auto *state = static_cast<SessionState *>(state_);
-  rstd_try(session_live(state, "TLS write"_str));
+  rstd_try(session_live(state_, "TLS write"_str));
+  auto state = state_->deref_mut();
   if (!state->writing)
     return Err(Error::InvalidState("TLS write has no owned input"_Str));
   if (state->write_length == usize()) {
@@ -248,8 +241,8 @@ auto Session::write() -> CryptoResult<Option<usize>> {
   return Ok(Some(usize(transferred)));
 }
 auto Session::shutdown(CloseMode mode) -> CryptoResult<bool> {
-  auto *state = static_cast<SessionState *>(state_);
-  rstd_try(session_live(state, "TLS shutdown"_str));
+  rstd_try(session_live(state_, "TLS shutdown"_str));
+  auto state = state_->deref_mut();
   if (!state->ready || state->writing)
     return Err(
         Error::InvalidState("TLS shutdown before pending write completes"_Str));
@@ -273,15 +266,15 @@ auto Session::shutdown(CloseMode mode) -> CryptoResult<bool> {
   return Err(ssl_failure(*state, error, "SSL_shutdown"_str));
 }
 auto Session::transport_eof() -> CryptoResult<empty> {
-  auto *state = static_cast<SessionState *>(state_);
-  rstd_try(session_live(state, "TLS transport EOF"_str));
+  rstd_try(session_live(state_, "TLS transport EOF"_str));
+  auto state = state_->deref_mut();
   BIO_shutdown_wr(state->io);
   return Ok(empty{});
 }
 auto Session::progress() const -> Progress {
-  auto *state = static_cast<SessionState *>(state_);
-  if (!state)
+  if (!state_)
     return {false, false, false, false, usize(), usize()};
+  auto state = state_->as_ref();
   auto shutdown = SSL_get_shutdown(state->ssl);
   return {state->ready,
           (shutdown & SSL_RECEIVED_SHUTDOWN) != 0,
@@ -291,20 +284,24 @@ auto Session::progress() const -> Progress {
           usize(BIO_ctrl_get_write_guarantee(state->io))};
 }
 auto Session::application_protocol() const -> CryptoResult<Bytes> {
-  auto *state = static_cast<SessionState *>(state_);
-  rstd_try(session_live(state, "TLS application protocol"_str));
+  rstd_try(session_live(state_, "TLS application protocol"_str));
+  auto state = state_->as_ref();
   if (!state->ready)
     return Err(
         Error::InvalidState("TLS application protocol before handshake"_Str));
   const unsigned char *selected = nullptr;
   unsigned length{};
   SSL_get0_alpn_selected(state->ssl, &selected, &length);
-  return Ok(Bytes::copy_from_slice(slice<u8>::from_raw_parts(
-      reinterpret_cast<const rstd::byte *>(selected), usize(length))));
+  if (!length)
+    return Ok(Bytes{});
+  [[unsafe]] {
+    return Ok(Bytes::copy_from_slice(slice<u8>::from_raw_parts(
+        reinterpret_cast<const rstd::byte *>(selected), usize(length))));
+  }
 }
 auto Session::negotiated_version() const -> CryptoResult<Version> {
-  auto *state = static_cast<SessionState *>(state_);
-  rstd_try(session_live(state, "TLS negotiated version"_str));
+  rstd_try(session_live(state_, "TLS negotiated version"_str));
+  auto state = state_->as_ref();
   if (!state->ready)
     return Err(
         Error::InvalidState("TLS negotiated version before handshake"_Str));

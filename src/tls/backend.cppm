@@ -44,5 +44,5 @@ struct SessionState {
 auto make_context(Parameters parameters, bool client)
     -> CryptoResult<rstd::sync::Arc<ContextState>>;
 auto make_session(rstd::sync::Arc<ContextState> context)
-    -> CryptoResult<void *>;
+    -> CryptoResult<Box<SessionState>>;
 } // namespace licrypto::tls

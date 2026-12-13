@@ -136,6 +136,23 @@ TEST(TlsSession, IpSanAndOwnedContextLifetime) {
   }();
   EXPECT_TRUE(negotiate(client, server).is_ok());
 }
+TEST(TlsSession, MovingDuringHandshakeTransfersTheOwnedConnection) {
+  auto identity = test_identity();
+  auto server_context = Context::server(identity).unwrap();
+  auto client_context = Context::client(test_trust()).unwrap();
+  auto server = Session::server(server_context).unwrap();
+  auto source =
+      Session::client(client_context, ServerName::dns("localhost"_str).unwrap())
+          .unwrap();
+  auto pending = source.handshake();
+  ASSERT_TRUE(pending.is_ok() && !*pending);
+  auto moved = rstd::move(source);
+  auto client = Session::server(server_context).unwrap();
+  client = rstd::move(moved);
+  EXPECT_TRUE(source.handshake().is_err());
+  EXPECT_TRUE(moved.handshake().is_err());
+  EXPECT_TRUE(negotiate(client, server).is_ok());
+}
 TEST(TlsSession, SendOnlyShutdownRetriesPartialAlertWithoutPeerReply) {
   for (auto version : array<Version, 2>{Version::Tls12, Version::Tls13}) {
     Parameters a, b;

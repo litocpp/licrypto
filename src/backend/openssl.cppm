@@ -1,4 +1,5 @@
 module;
+#include <openssl/types.h>
 #include <rstd/macro.hpp>
 module licrypto:backend.openssl;
 import rstd;
@@ -7,9 +8,9 @@ import :backend.algorithm;
 using namespace rstd::prelude;
 namespace licrypto::backend {
 class OpenSslDigest {
-  void *context_ = nullptr;
-  void *algorithm_ = nullptr;
-  OpenSslDigest(void *context, void *algorithm)
+  EVP_MD_CTX *context_ = nullptr;
+  EVP_MD *algorithm_ = nullptr;
+  OpenSslDigest(EVP_MD_CTX *context, EVP_MD *algorithm)
       : context_(context), algorithm_(algorithm) {}
 
 public:
@@ -20,12 +21,12 @@ public:
   ~OpenSslDigest();
   static auto make(const char *name) -> CryptoResult<OpenSslDigest>;
   auto update(slice<u8> input) -> CryptoResult<empty>;
-  auto finish(void *output, usize length) -> CryptoResult<empty>;
+  auto finish(mut_ref<u8[]> output) -> CryptoResult<empty>;
 };
 class OpenSslMac {
-  void *context_ = nullptr;
-  void *algorithm_ = nullptr;
-  OpenSslMac(void *context, void *algorithm)
+  EVP_MAC_CTX *context_ = nullptr;
+  EVP_MAC *algorithm_ = nullptr;
+  OpenSslMac(EVP_MAC_CTX *context, EVP_MAC *algorithm)
       : context_(context), algorithm_(algorithm) {}
 
 public:
@@ -59,7 +60,7 @@ public:
   }
   auto finalize() && -> CryptoResult<array<u8, N>> {
     array<u8, N> output{};
-    rstd_try(state_.finish(output.as_mut_slice().as_raw_ptr(), usize(N)));
+    rstd_try(state_.finish(output.as_mut_slice()));
     return Ok(rstd::move(output));
   }
 };

@@ -93,3 +93,23 @@ TEST(CryptoState, HmacCannotBeReusedAfterFinalization) {
   EXPECT_TRUE(state.update("data"_str.as_bytes()).is_err());
   EXPECT_TRUE(rstd::move(state).verify(""_str.as_bytes()).is_err());
 }
+
+#if LITO_FEAT_OPENSSL
+TEST(CryptoState, AesFinalBlockFitsAfterEmptyPartialAndCompleteBlocks) {
+  const auto key = "0123456789abcdef"_bytes;
+  const auto iv = "fedcba9876543210"_bytes;
+  for (auto mode : array<licrypto::AesMode, 2>{licrypto::AesMode::Cbc,
+                                               licrypto::AesMode::Ecb}) {
+    for (auto input :
+         array<slice<u8>, 4>{""_bytes, "a"_bytes, "0123456789abcdef"_bytes,
+                             "0123456789abcdefg"_bytes}) {
+      auto encrypted = licrypto::aes_encrypt(mode, key, iv, input).unwrap();
+      EXPECT_EQ(encrypted.len(),
+                input.len() + usize(16) - input.len() % usize(16));
+      auto decrypted =
+          licrypto::aes_decrypt(mode, key, iv, encrypted.as_slice()).unwrap();
+      EXPECT_TRUE(decrypted.as_slice() == input);
+    }
+  }
+}
+#endif

@@ -5,6 +5,7 @@ module;
 #include <openssl/params.h>
 module licrypto;
 import :backend.openssl;
+import :backend.openssl.bytes;
 import :backend.openssl.error;
 import rstd;
 using namespace rstd::prelude;
@@ -16,16 +17,16 @@ OpenSslDigest::OpenSslDigest(OpenSslDigest &&other) noexcept
 auto OpenSslDigest::operator=(OpenSslDigest &&other) noexcept
     -> OpenSslDigest & {
   if (this != &other) {
-    EVP_MD_CTX_free(static_cast<EVP_MD_CTX *>(context_));
-    EVP_MD_free(static_cast<EVP_MD *>(algorithm_));
+    EVP_MD_CTX_free(context_);
+    EVP_MD_free(algorithm_);
     context_ = rstd::exchange(other.context_, nullptr);
     algorithm_ = rstd::exchange(other.algorithm_, nullptr);
   }
   return *this;
 }
 OpenSslDigest::~OpenSslDigest() {
-  EVP_MD_CTX_free(static_cast<EVP_MD_CTX *>(context_));
-  EVP_MD_free(static_cast<EVP_MD *>(algorithm_));
+  EVP_MD_CTX_free(context_);
+  EVP_MD_free(algorithm_);
 }
 auto OpenSslDigest::make(const char *name) -> CryptoResult<OpenSslDigest> {
   ERR_clear_error();
@@ -50,24 +51,22 @@ auto OpenSslDigest::update(slice<u8> input) -> CryptoResult<empty> {
   if (!context_)
     return Err(Error::InvalidState("digest update"_Str));
   ERR_clear_error();
-  if (EVP_DigestUpdate(static_cast<EVP_MD_CTX *>(context_), input.as_raw_ptr(),
+  if (EVP_DigestUpdate(context_, input.as_raw_ptr(),
                        input.len().to_primitive()) != 1) {
     auto error = openssl_failure("EVP_DigestUpdate"_str);
-    EVP_MD_CTX_free(
-        static_cast<EVP_MD_CTX *>(rstd::exchange(context_, nullptr)));
+    EVP_MD_CTX_free(rstd::exchange(context_, nullptr));
     return Err(rstd::move(error));
   }
   return Ok(empty{});
 }
-auto OpenSslDigest::finish(void *output, usize length) -> CryptoResult<empty> {
+auto OpenSslDigest::finish(mut_ref<u8[]> output) -> CryptoResult<empty> {
   if (!context_)
     return Err(Error::InvalidState("digest finalize"_Str));
-  auto *context = static_cast<EVP_MD_CTX *>(rstd::exchange(context_, nullptr));
+  auto *context = rstd::exchange(context_, nullptr);
   ERR_clear_error();
   unsigned count{};
-  auto rc =
-      EVP_DigestFinal_ex(context, static_cast<unsigned char *>(output), &count);
-  auto error = rc == 1 && usize(count) == length
+  auto rc = EVP_DigestFinal_ex(context, output_bytes(output), &count);
+  auto error = rc == 1 && usize(count) == output.len()
                    ? None<Error>()
                    : Some(openssl_failure("EVP_DigestFinal_ex"_str));
   EVP_MD_CTX_free(context);
@@ -80,16 +79,16 @@ OpenSslMac::OpenSslMac(OpenSslMac &&other) noexcept
       algorithm_(rstd::exchange(other.algorithm_, nullptr)) {}
 auto OpenSslMac::operator=(OpenSslMac &&other) noexcept -> OpenSslMac & {
   if (this != &other) {
-    EVP_MAC_CTX_free(static_cast<EVP_MAC_CTX *>(context_));
-    EVP_MAC_free(static_cast<EVP_MAC *>(algorithm_));
+    EVP_MAC_CTX_free(context_);
+    EVP_MAC_free(algorithm_);
     context_ = rstd::exchange(other.context_, nullptr);
     algorithm_ = rstd::exchange(other.algorithm_, nullptr);
   }
   return *this;
 }
 OpenSslMac::~OpenSslMac() {
-  EVP_MAC_CTX_free(static_cast<EVP_MAC_CTX *>(context_));
-  EVP_MAC_free(static_cast<EVP_MAC *>(algorithm_));
+  EVP_MAC_CTX_free(context_);
+  EVP_MAC_free(algorithm_);
 }
 auto OpenSslMac::make(slice<u8> key) -> CryptoResult<OpenSslMac> {
   ERR_clear_error();
@@ -107,10 +106,7 @@ auto OpenSslMac::make(slice<u8> key) -> CryptoResult<OpenSslMac> {
       OSSL_PARAM_construct_utf8_string(OSSL_MAC_PARAM_DIGEST, digest, 0),
       OSSL_PARAM_construct_end()};
   unsigned char empty_key{};
-  const auto *data =
-      key.is_empty()
-          ? &empty_key
-          : reinterpret_cast<const unsigned char *>(key.as_raw_ptr());
+  const auto *data = key.is_empty() ? &empty_key : input_bytes(key);
   if (EVP_MAC_init(context, data, key.len().to_primitive(),
                    params.as_slice().as_raw_ptr()) != 1) {
     auto error = openssl_failure("EVP_MAC_init"_str);
@@ -124,13 +120,10 @@ auto OpenSslMac::update(slice<u8> input) -> CryptoResult<empty> {
   if (!context_)
     return Err(Error::InvalidState("HMAC update"_Str));
   ERR_clear_error();
-  if (EVP_MAC_update(
-          static_cast<EVP_MAC_CTX *>(context_),
-          reinterpret_cast<const unsigned char *>(input.as_raw_ptr()),
-          input.len().to_primitive()) != 1) {
+  if (EVP_MAC_update(context_, input_bytes(input),
+                     input.len().to_primitive()) != 1) {
     auto error = openssl_failure("EVP_MAC_update"_str);
-    EVP_MAC_CTX_free(
-        static_cast<EVP_MAC_CTX *>(rstd::exchange(context_, nullptr)));
+    EVP_MAC_CTX_free(rstd::exchange(context_, nullptr));
     return Err(rstd::move(error));
   }
   return Ok(empty{});
@@ -138,14 +131,12 @@ auto OpenSslMac::update(slice<u8> input) -> CryptoResult<empty> {
 auto OpenSslMac::finalize() && -> CryptoResult<array<u8, 32>> {
   if (!context_)
     return Err(Error::InvalidState("HMAC finalize"_Str));
-  auto *context = static_cast<EVP_MAC_CTX *>(rstd::exchange(context_, nullptr));
+  auto *context = rstd::exchange(context_, nullptr);
   array<u8, 32> output{};
   size_t count{};
   ERR_clear_error();
-  auto rc = EVP_MAC_final(
-      context,
-      reinterpret_cast<unsigned char *>(output.as_mut_slice().as_raw_ptr()),
-      &count, 32);
+  auto rc =
+      EVP_MAC_final(context, output_bytes(output.as_mut_slice()), &count, 32);
   auto error = rc == 1 && count == 32
                    ? None<Error>()
                    : Some(openssl_failure("EVP_MAC_final"_str));
