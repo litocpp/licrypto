@@ -7,6 +7,7 @@ module;
 module licrypto;
 import :tls.context;
 import :tls.backend;
+import :tls.system_roots;
 import :backend.openssl.bytes;
 import rstd;
 using namespace rstd::prelude;
@@ -253,10 +254,8 @@ auto Context::client(Trust trust, Parameters parameters,
   if (identity) {
     [[unsafe]] { rstd_try(install_identity(state->handle, *identity->state_)); }
   }
-  if (trust.use_system_roots &&
-      SSL_CTX_set_default_verify_paths(state->handle) != 1)
-    return Err(
-        backend::openssl_failure("SSL_CTX_set_default_verify_paths"_str));
+  if (trust.use_system_roots)
+    rstd_try(load_system_roots(state->handle));
   for (const auto &pem : trust.ca_pem) {
     auto certificates = rstd_try(pem_certificates(pem));
     Option<Error> failure;

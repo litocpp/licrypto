@@ -205,6 +205,19 @@ TEST(TlsSession, ClonedIdentitiesAuthenticateIndependentSessions) {
   EXPECT_TRUE(ServerName::dns("127.0.0.1"_str).is_err());
   EXPECT_TRUE(ServerName::dns("::1"_str).is_err());
 }
+TEST(TlsSession, SystemRootsAllowAdditionalCaCertificates) {
+  auto trust = test_trust();
+  trust.use_system_roots = true;
+  auto context = Context::client(rstd::move(trust)).unwrap();
+  auto identity = test_identity();
+  auto server_context = Context::server(identity).unwrap();
+  auto client =
+      Session::client(context, ServerName::dns("localhost"_str).unwrap())
+          .unwrap();
+  auto server = Session::server(server_context).unwrap();
+  EXPECT_TRUE(negotiate(client, server).is_ok());
+}
+
 TEST(TlsSession, RejectsUnknownCaWrongNameAndExpiredCertificate) {
   for (unsigned scenario = 0; scenario < 3; ++scenario) {
     auto trust = test_trust();
