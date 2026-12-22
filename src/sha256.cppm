@@ -24,7 +24,7 @@ class Sha256DigestParseError {
             (Character, (usize index;)))
 };
 
-class Sha256Digest : public DefaultInClass<Sha256Digest, Clone> {
+class Sha256Digest : public Clone::Members<Sha256Digest> {
   array<u8, 32> bytes_;
 
 public:
@@ -218,9 +218,7 @@ struct Impl<fmt::Debug, licrypto::Sha256DigestParseError>
   }
 };
 
-template <>
-struct Impl<error::Error, licrypto::Sha256DigestParseError>
-    : DefaultInImpl<error::Error, licrypto::Sha256DigestParseError> {};
+template <> struct Impl<error::Error, licrypto::Sha256DigestParseError> {};
 
 template <>
 struct Impl<hash::Hash, licrypto::Sha256Digest>

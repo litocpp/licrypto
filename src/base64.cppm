@@ -175,8 +175,6 @@ struct Impl<fmt::Debug, licrypto::Base64DecodeError>
   }
 };
 
-template <>
-struct Impl<error::Error, licrypto::Base64DecodeError>
-    : DefaultInImpl<error::Error, licrypto::Base64DecodeError> {};
+template <> struct Impl<error::Error, licrypto::Base64DecodeError> {};
 
 } // namespace rstd

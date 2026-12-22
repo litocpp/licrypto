@@ -24,7 +24,7 @@ class Sha512DigestParseError {
             (Character, (usize index;)))
 };
 
-class Sha512Digest : public DefaultInClass<Sha512Digest, Clone> {
+class Sha512Digest : public Clone::Members<Sha512Digest> {
   array<u8, 64> bytes_;
 
 public:
@@ -214,9 +214,7 @@ struct Impl<fmt::Debug, licrypto::Sha512DigestParseError>
   }
 };
 
-template <>
-struct Impl<error::Error, licrypto::Sha512DigestParseError>
-    : DefaultInImpl<error::Error, licrypto::Sha512DigestParseError> {};
+template <> struct Impl<error::Error, licrypto::Sha512DigestParseError> {};
 
 template <>
 struct Impl<hash::Hash, licrypto::Sha512Digest>

@@ -86,8 +86,7 @@ template <>
 struct Impl<fmt::Debug, licrypto::Error> : Impl<fmt::Display, licrypto::Error> {
 };
 template <>
-struct Impl<error::Error, licrypto::Error>
-    : DefaultInImpl<error::Error, licrypto::Error> {
+struct Impl<error::Error, licrypto::Error> : ImplBase<licrypto::Error> {
   auto source() const noexcept -> Option<error::ErrorRef> {
     if (this->self().is_Io())
       return Some(dyn<error::Error>::from_ref(this->self().as_Io().cause));
