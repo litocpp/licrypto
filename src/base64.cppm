@@ -146,11 +146,11 @@ auto decode_base64(slice<Unit> input, usize limit, Base64Options options,
 } // namespace licrypto
 
 export namespace licrypto {
-template <class Unit = u8>
-auto base64_encode_units(slice<u8> input, Base64Options options = {})
-    -> Vec<Unit> {
-  auto output =
-      Vec<Unit>::with_capacity((input.len() + usize(2)) / usize(3) * usize(4));
+template <class Unit = u8, class A = ::alloc::Global>
+auto base64_encode_units(slice<u8> input, Base64Options options = {},
+                         A allocator = {}) -> Vec<Unit, A> {
+  auto output = Vec<Unit, A>::with_capacity_in(
+      (input.len() + usize(2)) / usize(3) * usize(4), rstd::move(allocator));
   encode_base64(input, options,
                 [&](u8 byte) { output.push(Unit(byte.to_primitive())); });
   return output;
@@ -176,8 +176,8 @@ auto base64_decode_into(slice<Unit> input, mut_ref<u8[]> output,
                        [&](usize index, u8 byte) { output[index] = byte; });
 }
 
-template <class Unit, class Byte>
-auto base64_decode_into(slice<Unit> input, Vec<Byte> &output,
+template <class Unit, class Byte, class A>
+auto base64_decode_into(slice<Unit> input, Vec<Byte, A> &output,
                         Base64Options options = {}) -> CodecProgress {
   return decode_base64(input, input.len(), options, [&](usize, u8 byte) {
     output.push(Byte(byte.to_primitive()));

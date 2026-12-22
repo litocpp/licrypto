@@ -17,9 +17,12 @@ struct CodecProgress {
   auto invalid() const -> bool { return issue != CodecIssue::None; }
 };
 
-template <class Unit = u8> auto hex_encode_units(slice<u8> input) -> Vec<Unit> {
+template <class Unit = u8, class A = ::alloc::Global>
+auto hex_encode_units(slice<u8> input, A allocator = {})
+    -> ::alloc::vec::Vec<Unit, A> {
   constexpr auto digits = "0123456789abcdef"_bytes;
-  auto output = Vec<Unit>::with_capacity(input.len() * usize(2));
+  auto output = ::alloc::vec::Vec<Unit, A>::with_capacity_in(
+      input.len() * usize(2), rstd::move(allocator));
   for (auto byte : input) {
     auto value = byte.to_primitive();
     output.push(Unit(digits[usize(value >> 4)].to_primitive()));
@@ -61,8 +64,9 @@ auto hex_decode_into(slice<Unit> input, mut_ref<u8[]> output) -> CodecProgress {
   return decode_hex(input, output.len(),
                     [&](usize index, u8 byte) { output[index] = byte; });
 }
-template <class Unit>
-auto hex_decode_into(slice<Unit> input, Vec<u8> &output) -> CodecProgress {
+template <class Unit, class A>
+auto hex_decode_into(slice<Unit> input, ::alloc::vec::Vec<u8, A> &output)
+    -> CodecProgress {
   return decode_hex(input, input.len(),
                     [&](usize, u8 byte) { output.push(rstd::move(byte)); });
 }
