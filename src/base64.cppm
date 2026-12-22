@@ -3,6 +3,7 @@ module;
 
 export module licrypto:base64;
 
+export import :encoding;
 import rstd;
 
 using namespace rstd::prelude;
@@ -18,48 +19,149 @@ class Base64DecodeError {
             (TrailingBits, (usize index;)))
 };
 
-auto base64_encode(slice<u8> input) -> String {
-  static constexpr auto alphabet =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"_bytes;
-  auto result = String::make();
-  auto append = [&](uint32_t sextet) {
-    result.push_ascii(
-        static_cast<char>(alphabet[usize(sextet)].to_primitive()));
+enum class Base64Tail { Strict, Loose, Stop };
+struct Base64Options {
+  bool url{};
+  bool omit_padding{};
+  Base64Tail last{Base64Tail::Strict};
+  bool ignore_whitespace{};
+};
+} // namespace licrypto
+
+namespace licrypto {
+template <class Append>
+void encode_base64(slice<u8> input, Base64Options options, Append append) {
+  auto alphabet =
+      options.url
+          ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"_bytes
+          : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"_bytes;
+  for (usize i{}; i < input.len();) {
+    unsigned chunk = 0;
+    unsigned count = 0;
+    while (count < 3 && i < input.len()) {
+      chunk |= unsigned(input[i].to_primitive()) << (16 - 8 * count);
+      ++i;
+      ++count;
+    }
+    for (unsigned j = 0; j <= count; ++j)
+      append(alphabet[usize((chunk >> (18 - j * 6)) & 63)]);
+    if (!options.omit_padding)
+      while (count++ < 3)
+        append(u8('='));
+  }
+}
+
+inline auto base64_digit(unsigned c, bool url) -> unsigned {
+  if (c >= 'A' && c <= 'Z')
+    return c - 'A';
+  if (c >= 'a' && c <= 'z')
+    return c - 'a' + 26;
+  if (c >= '0' && c <= '9')
+    return c - '0' + 52;
+  if (c == (url ? '-' : '+'))
+    return 62;
+  if (c == (url ? '_' : '/'))
+    return 63;
+  return 64;
+}
+
+inline auto whitespace(unsigned c) -> bool {
+  return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f';
+}
+
+template <class Unit, class Write>
+auto decode_base64(slice<Unit> input, usize limit, Base64Options options,
+                   Write write) -> CodecProgress {
+  CodecProgress result;
+  auto invalid = [&](CodecIssue issue, usize at) {
+    return CodecProgress{result.read, result.written, issue, at};
   };
-  const auto complete_groups = input.len() / usize(3);
-  result.reserve(complete_groups * usize(4) +
-                 (input.len() % usize(3) == usize() ? usize() : usize(4)));
-
-  usize position{};
-  while (input.len() - position >= usize(3)) {
-    const auto first = static_cast<uint32_t>(input[position].to_primitive());
-    const auto second =
-        static_cast<uint32_t>(input[position + usize(1)].to_primitive());
-    const auto third =
-        static_cast<uint32_t>(input[position + usize(2)].to_primitive());
-    append(first >> 2u);
-    append(((first & 0x03u) << 4u) | (second >> 4u));
-    append(((second & 0x0fu) << 2u) | (third >> 6u));
-    append(third & 0x3fu);
-    position += usize(3);
+  usize pos{};
+  auto skip = [&] {
+    if (options.ignore_whitespace)
+      while (pos < input.len() && whitespace(input[pos].to_primitive()))
+        ++pos;
+  };
+  while (result.written < limit) {
+    unsigned chunk = 0;
+    unsigned digits = 0;
+    usize previous{};
+    while (digits < 4) {
+      skip();
+      if (pos == input.len()) {
+        if (digits == 0)
+          return {pos, result.written};
+        if (options.last == Base64Tail::Stop)
+          return result;
+        if (options.last == Base64Tail::Strict || digits == 1)
+          return invalid(CodecIssue::Length, pos);
+        break;
+      }
+      auto index = pos;
+      auto c = input[pos].to_primitive();
+      ++pos;
+      if (c == '=') {
+        if (digits < 2)
+          return invalid(CodecIssue::Padding, index);
+        skip();
+        if (digits == 2) {
+          if (pos == input.len() && options.last == Base64Tail::Stop)
+            return result;
+          if (pos == input.len() || input[pos] != Unit('='))
+            return invalid(CodecIssue::Padding, index);
+          ++pos;
+          skip();
+        }
+        if (pos != input.len())
+          return invalid(CodecIssue::Padding, index);
+        if (options.last == Base64Tail::Strict &&
+            (chunk & (digits == 2 ? 15 : 3)))
+          return invalid(CodecIssue::TrailingBits, previous);
+        break;
+      }
+      if (digits >= 2 && limit - result.written == usize(digits - 1))
+        return result;
+      auto digit = base64_digit(c, options.url);
+      if (digit == 64) {
+        // The strict string API diagnoses leading padding before invalid data.
+        if (!digits && !options.ignore_whitespace && pos < input.len() &&
+            input[pos] == Unit('='))
+          return invalid(CodecIssue::Padding, pos);
+        return invalid(CodecIssue::Character, index);
+      }
+      previous = index;
+      chunk = (chunk << 6) | digit;
+      ++digits;
+    }
+    // Validate padding and trailing bits before committing any part of a group.
+    chunk <<= (4 - digits) * 6;
+    for (unsigned i = 0; i < digits - 1; ++i) {
+      write(result.written, u8((chunk >> (16 - 8 * i)) & 255));
+      ++result.written;
+    }
+    result.read = pos;
   }
+  return result;
+}
+} // namespace licrypto
 
-  const auto remaining = input.len() - position;
-  if (remaining == usize(1)) {
-    const auto first = static_cast<uint32_t>(input[position].to_primitive());
-    append(first >> 2u);
-    append((first & 0x03u) << 4u);
-    result.push_ascii('=');
-    result.push_ascii('=');
-  } else if (remaining == usize(2)) {
-    const auto first = static_cast<uint32_t>(input[position].to_primitive());
-    const auto second =
-        static_cast<uint32_t>(input[position + usize(1)].to_primitive());
-    append(first >> 2u);
-    append(((first & 0x03u) << 4u) | (second >> 4u));
-    append((second & 0x0fu) << 2u);
-    result.push_ascii('=');
-  }
+export namespace licrypto {
+template <class Unit = u8>
+auto base64_encode_units(slice<u8> input, Base64Options options = {})
+    -> Vec<Unit> {
+  auto output =
+      Vec<Unit>::with_capacity((input.len() + usize(2)) / usize(3) * usize(4));
+  encode_base64(input, options,
+                [&](u8 byte) { output.push(Unit(byte.to_primitive())); });
+  return output;
+}
+
+auto base64_encode(slice<u8> input) -> String {
+  auto result = String::make();
+  result.reserve((input.len() + usize(2)) / usize(3) * usize(4));
+  encode_base64(input, {}, [&](u8 byte) {
+    result.push_ascii(static_cast<char>(byte.to_primitive()));
+  });
   return result;
 }
 
@@ -67,78 +169,41 @@ auto base64_encode(ref<str> input) -> String {
   return base64_encode(input.as_bytes());
 }
 
+template <class Unit>
+auto base64_decode_into(slice<Unit> input, mut_ref<u8[]> output,
+                        Base64Options options = {}) -> CodecProgress {
+  return decode_base64(input, output.len(), options,
+                       [&](usize index, u8 byte) { output[index] = byte; });
+}
+
+template <class Unit, class Byte>
+auto base64_decode_into(slice<Unit> input, Vec<Byte> &output,
+                        Base64Options options = {}) -> CodecProgress {
+  return decode_base64(input, input.len(), options, [&](usize, u8 byte) {
+    output.push(Byte(byte.to_primitive()));
+  });
+}
+
 auto base64_decode(ref<str> input) -> Result<Vec<u8>, Base64DecodeError> {
   if (input.len() % usize(4) != usize())
     return Err(Base64DecodeError::Length(input.len()));
-
-  auto value_of = [](u8 value) -> Option<uint32_t> {
-    const auto byte = value.to_primitive();
-    if (byte >= 'A' && byte <= 'Z')
-      return Some(static_cast<uint32_t>(byte - 'A'));
-    if (byte >= 'a' && byte <= 'z')
-      return Some(static_cast<uint32_t>(byte - 'a' + 26));
-    if (byte >= '0' && byte <= '9')
-      return Some(static_cast<uint32_t>(byte - '0' + 52));
-    if (byte == '+')
-      return Some(62u);
-    if (byte == '/')
-      return Some(63u);
-    return None();
-  };
-
   auto result = Vec<u8>::with_capacity(input.len() / usize(4) * usize(3));
-  for (usize position{}; position < input.len(); position += usize(4)) {
-    const auto last_group = position + usize(4) == input.len();
-    const auto first_byte = input[position];
-    const auto second_byte = input[position + usize(1)];
-    const auto third_byte = input[position + usize(2)];
-    const auto fourth_byte = input[position + usize(3)];
-
-    if (first_byte == u8('='))
-      return Err(Base64DecodeError::Padding(position));
-    if (second_byte == u8('='))
-      return Err(Base64DecodeError::Padding(position + usize(1)));
-    auto first = value_of(first_byte);
-    if (first.is_none())
-      return Err(Base64DecodeError::Character(position));
-    auto second = value_of(second_byte);
-    if (second.is_none())
-      return Err(Base64DecodeError::Character(position + usize(1)));
-
-    if (third_byte == u8('=')) {
-      if (!last_group || fourth_byte != u8('='))
-        return Err(Base64DecodeError::Padding(position + usize(2)));
-      if ((*second & 0x0fu) != 0u)
-        return Err(Base64DecodeError::TrailingBits(position + usize(1)));
-      result.push(u8((*first << 2u) | (*second >> 4u)));
-      continue;
-    }
-
-    auto third = value_of(third_byte);
-    if (third.is_none())
-      return Err(Base64DecodeError::Character(position + usize(2)));
-    result.push(u8((*first << 2u) | (*second >> 4u)));
-
-    if (fourth_byte == u8('=')) {
-      if (!last_group)
-        return Err(Base64DecodeError::Padding(position + usize(3)));
-      if ((*third & 0x03u) != 0u)
-        return Err(Base64DecodeError::TrailingBits(position + usize(2)));
-      result.push(u8(((*second & 0x0fu) << 4u) | (*third >> 2u)));
-      continue;
-    }
-
-    auto fourth = value_of(fourth_byte);
-    if (fourth.is_none())
-      return Err(Base64DecodeError::Character(position + usize(3)));
-    result.push(u8(((*second & 0x0fu) << 4u) | (*third >> 2u)));
-    result.push(u8(((*third & 0x03u) << 6u) | *fourth));
+  auto decoded = base64_decode_into(input.as_bytes(), result);
+  switch (decoded.issue) {
+  case CodecIssue::Length:
+    return Err(Base64DecodeError::Length(input.len()));
+  case CodecIssue::Padding:
+    return Err(Base64DecodeError::Padding(decoded.index));
+  case CodecIssue::Character:
+    return Err(Base64DecodeError::Character(decoded.index));
+  case CodecIssue::TrailingBits:
+    return Err(Base64DecodeError::TrailingBits(decoded.index));
+  case CodecIssue::None:
+    return Ok(rstd::move(result));
   }
-  return Ok(rstd::move(result));
+  rstd::unreachable();
 }
-
 } // namespace licrypto
-
 export namespace rstd {
 
 template <>

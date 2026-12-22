@@ -65,3 +65,66 @@ TEST(Base64, RejectsMalformedAndNonCanonicalInput) {
   EXPECT_TRUE(rstd::move(one_byte_tail).unwrap_err().is_TrailingBits());
   EXPECT_TRUE(rstd::move(two_byte_tail).unwrap_err().is_TrailingBits());
 }
+
+using namespace rstd::prelude;
+
+TEST(Base64, BoundedAndLoose) {
+  licrypto::Base64Options options;
+  options.last = licrypto::Base64Tail::Loose;
+  options.ignore_whitespace = true;
+  auto bytes = Vec<u8>::with_capacity(usize(4));
+  bytes.resize(usize(4), u8(99));
+  auto result = licrypto::base64_decode_into(" Zm9v YmFy"_bytes,
+                                             bytes.deref_mut(), options);
+  EXPECT_TRUE(!result.invalid() && result.read == usize(5) &&
+              result.written == usize(3));
+  EXPECT_TRUE(bytes.as_slice() == "fooc"_bytes);
+  auto short_buffer = bytes.deref_mut().subslice(usize(3), usize(1));
+  auto prefix = licrypto::base64_decode_into("Yh = = "_bytes,
+                                             rstd::move(short_buffer), options);
+  EXPECT_TRUE(!prefix.invalid() && prefix.read == usize(7) &&
+              prefix.written == usize(1));
+  EXPECT_TRUE(bytes.as_slice() == "foob"_bytes);
+  auto output = Vec<u16>{};
+  auto encoded = licrypto::base64_encode_units<u16>(bytes.as_slice());
+  auto decoded =
+      licrypto::base64_decode_into(encoded.as_slice(), output, options);
+  EXPECT_TRUE(!decoded.invalid() && output.len() == usize(4) &&
+              output[usize(3)] == u16('b'));
+}
+
+TEST(Base64, PartialAndStrict) {
+  licrypto::Base64Options options;
+  options.ignore_whitespace = true;
+  auto bytes = Vec<u8>{};
+  auto result =
+      licrypto::base64_decode_into("Zm9v Z h=="_bytes, bytes, options);
+  EXPECT_TRUE(result.issue == licrypto::CodecIssue::TrailingBits &&
+              result.index == usize(7));
+  EXPECT_TRUE(result.read == usize(4) && result.written == usize(3));
+  EXPECT_TRUE(bytes.as_slice() == "foo"_bytes);
+  options.last = licrypto::Base64Tail::Stop;
+  auto tail = licrypto::base64_decode_into("Zm9v Zg="_bytes, bytes, options);
+  EXPECT_TRUE(!tail.invalid() && tail.read == usize(4) &&
+              tail.written == usize(3));
+  EXPECT_TRUE(bytes.as_slice() == "foofoo"_bytes);
+  options.url = true;
+  options.omit_padding = true;
+  auto encoded = licrypto::base64_encode_units("???"_bytes, options);
+  EXPECT_TRUE(encoded.as_slice() == "Pz8_"_bytes);
+}
+
+TEST(Hex, PartialAndInvalid) {
+  auto bytes = Vec<u8>{};
+  auto result = licrypto::hex_decode_into("00Ff4?"_bytes, bytes);
+  EXPECT_TRUE(result.issue == licrypto::CodecIssue::Character &&
+              result.index == usize(5));
+  EXPECT_TRUE(result.read == usize(4) && result.written == usize(2));
+  EXPECT_TRUE(licrypto::hex_encode_units(bytes.as_slice()).as_slice() ==
+              "00ff"_bytes);
+  auto limited = licrypto::hex_decode_into("0011??"_bytes, bytes.deref_mut());
+  EXPECT_TRUE(!limited.invalid() && limited.read == usize(4) &&
+              limited.written == usize(2));
+  auto odd = licrypto::hex_decode_into("fff"_bytes, bytes.deref_mut());
+  EXPECT_TRUE(odd.issue == licrypto::CodecIssue::Length && odd.read == usize());
+}
